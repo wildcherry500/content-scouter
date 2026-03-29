@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Player</title>
+  <link rel="stylesheet" href="https://unpkg.com/@knadh/oat/oat.min.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #000000;
+      --border: #000000;
+      --muted: #555555;
+      --green: #22c55e;
+      --green-hover: #16a34a;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 1rem;
+      box-sizing: border-box;
+    }
+
+    .player-card {
+      border: 2px solid var(--border);
+      padding: 2rem;
+      max-width: 700px;
+      width: 100%;
+      background: var(--bg);
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.2rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      margin: 0 0 1.5rem 0;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+    }
+
+    .url-row {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .url-row input {
+      flex: 1;
+      border: 1px solid var(--border);
+      padding: 0.5rem 0.75rem;
+      font-family: monospace;
+      font-size: 0.9rem;
+      background: var(--bg);
+      color: var(--fg);
+      outline: none;
+    }
+
+    .url-row input:focus {
+      border-color: var(--fg);
+      box-shadow: 0 0 0 2px rgba(0,0,0,0.15);
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 0.6rem 1rem;
+      font-family: monospace;
+      font-size: 1rem;
+      font-weight: bold;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      border: 2px solid var(--border);
+      text-transform: uppercase;
+      transition: opacity 0.15s;
+    }
+
+    .btn:active {
+      opacity: 0.8;
+    }
+
+    .btn-on {
+      background: var(--green);
+      color: #fff;
+      border-color: var(--green-hover);
+    }
+
+    .btn-on:hover {
+      background: var(--green-hover);
+    }
+
+    .btn-off {
+      background: var(--bg);
+      color: var(--fg);
+      border-color: var(--border);
+    }
+
+    .btn-off:hover {
+      background: var(--fg);
+      color: var(--bg);
+    }
+
+    #player-container {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border: 1px solid var(--border);
+      background: #000;
+      display: none;
+      overflow: hidden;
+    }
+
+    #player-container iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+
+    #status {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.75rem;
+      min-height: 1.2em;
+      letter-spacing: 0.05em;
+    }
+
+    #status.error {
+      color: #dc2626;
+    }
+  </style>
+</head>
+<body>
+  <div class="player-card">
+    <h1>YouTube Player</h1>
+
+    <div class="url-row">
+      <input
+        type="text"
+        id="yt-url"
+        placeholder="Paste YouTube URL here..."
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+
+    <div class="controls">
+      <button class="btn btn-on" id="btn-on">&#9654; ON</button>
+      <button class="btn btn-off" id="btn-off">&#9632; OFF</button>
+    </div>
+
+    <div id="player-container">
+      <div id="yt-player"></div>
+    </div>
+
+    <p id="status">Enter a YouTube URL and press ON.</p>
+  </div>
+
+  <script src="https://unpkg.com/@knadh/oat/oat.min.js"></script>
+  <script>
+    var ytPlayer = null;
+    var ytAPIReady = false;
+
+    // Load YouTube IFrame API
+    var tag = document.createElement('script');
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+
+    window.onYouTubeIframeAPIReady = function () {
+      ytAPIReady = true;
+    };
+
+    function extractVideoId(url) {
+      url = url.trim();
+      // youtu.be/ID
+      var short = url.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
+      if (short) return short[1];
+      // ?v=ID
+      var full = url.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+      if (full) return full[1];
+      // embed/ID
+      var embed = url.match(/embed\/([a-zA-Z0-9_-]{11})/);
+      if (embed) return embed[1];
+      // bare 11-char ID
+      if (/^[a-zA-Z0-9_-]{11}$/.test(url)) return url;
+      return null;
+    }
+
+    function setStatus(msg, isError) {
+      var el = document.getElementById('status');
+      el.textContent = msg;
+      el.className = isError ? 'error' : '';
+    }
+
+    function stopPlayer() {
+      if (ytPlayer) {
+        ytPlayer.destroy();
+        ytPlayer = null;
+      }
+      var container = document.getElementById('player-container');
+      container.style.display = 'none';
+      // Re-create the target div for next use
+      var div = document.createElement('div');
+      div.id = 'yt-player';
+      container.innerHTML = '';
+      container.appendChild(div);
+    }
+
+    document.getElementById('btn-on').addEventListener('click', function () {
+      var url = document.getElementById('yt-url').value;
+      if (!url.trim()) {
+        setStatus('Please enter a YouTube URL.', true);
+        return;
+      }
+
+      var videoId = extractVideoId(url);
+      if (!videoId) {
+        setStatus('Could not extract a video ID from that URL.', true);
+        return;
+      }
+
+      if (!ytAPIReady) {
+        setStatus('YouTube API is still loading, please try again.', true);
+        return;
+      }
+
+      stopPlayer();
+
+      var container = document.getElementById('player-container');
+      container.style.display = 'block';
+      setStatus('Loading...');
+
+      ytPlayer = new YT.Player('yt-player', {
+        videoId: videoId,
+        playerVars: {
+          autoplay: 1,
+          modestbranding: 1,
+          rel: 0
+        },
+        events: {
+          onReady: function (e) {
+            e.target.playVideo();
+            setStatus('Playing.');
+          },
+          onError: function () {
+            setStatus('Playback error. Check the URL and try again.', true);
+          },
+          onStateChange: function (e) {
+            var states = { '-1': 'Unstarted', '0': 'Ended', '1': 'Playing', '2': 'Paused', '3': 'Buffering', '5': 'Cued' };
+            setStatus(states[e.data] || '');
+          }
+        }
+      });
+    });
+
+    document.getElementById('btn-off').addEventListener('click', function () {
+      stopPlayer();
+      setStatus('Player stopped.');
+    });
+
+    // Allow pressing Enter in the URL input to trigger ON
+    document.getElementById('yt-url').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        document.getElementById('btn-on').click();
+      }
+    });
+  </script>
+</body>
+</html>
